@@ -45,7 +45,8 @@ static lv_obj_t* clock_digits = nullptr;
 static lv_obj_t* clock_info = nullptr;      // "Tue 24 Nov"
 static lv_obj_t* clock_row = nullptr;       // flex row: date, icon, temp
 static lv_obj_t* clock_wx_icon = nullptr;
-static lv_obj_t* clock_temp = nullptr;      // "19°"
+static lv_obj_t* clock_temp = nullptr;      // "14-21°" (today low-high)
+static lv_obj_t* clock_rain = nullptr;      // "40%" in rain blue, hidden at 0%
 static int clock_wx = -1;                   // WxKind for the icon, -1 = none
 static char clock_text[8] = "--:--";
 static int clock_last_min = -1;
@@ -1275,7 +1276,8 @@ static void create_clock_screen() {
     clock_info = lv_label_create(clock_row);
     clock_wx_icon = lv_obj_create(clock_row);
     clock_temp = lv_label_create(clock_row);
-    lv_obj_t* labels[2] = {clock_info, clock_temp};
+    clock_rain = lv_label_create(clock_row);
+    lv_obj_t* labels[3] = {clock_info, clock_temp, clock_rain};
     for (lv_obj_t* l : labels) {
         lv_obj_set_style_text_font(l, &morning_font_28, 0);
         lv_obj_set_style_text_color(l, CLOCK_GREY, 0);
@@ -1291,6 +1293,9 @@ static void create_clock_screen() {
     lv_obj_add_event_cb(clock_wx_icon, clock_wx_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_flag(clock_wx_icon, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(clock_temp, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_text_color(clock_rain, lv_color_hex(0x6FA8DC), 0);   // rain blue
+    lv_obj_set_style_margin_left(clock_rain, 4, 0);                         // 12 px after the temps
+    lv_obj_add_flag(clock_rain, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_add_flag(clock_container, LV_OBJ_FLAG_HIDDEN);
 }
@@ -1320,9 +1325,23 @@ static void update_clock(bool force) {
     // Today's weather: block icon + max temp; nothing if there's no data
     bool wx = valid && current_weather && current_weather->valid;
     if (wx) {
-        char temp[12];
-        snprintf(temp, sizeof(temp), "%d\xC2\xB0", (int)lroundf(current_weather->max_temp[0]));
+        // Today's low-high (Open-Meteo daily min/max, Sydney day) + rain chance.
+        // Widest case "Wed 30 Dec  [icon] 18-32°  100%" is ~370 px of 480.
+        char temp[20];
+        int lo = (int)lroundf(current_weather->min_temp[0]);
+        int hi = (int)lroundf(current_weather->max_temp[0]);
+        if (lo < 0) snprintf(temp, sizeof(temp), "%d to %d\xC2\xB0", lo, hi);   // avoid "-2-32°"
+        else        snprintf(temp, sizeof(temp), "%d-%d\xC2\xB0", lo, hi);
         lv_label_set_text(clock_temp, temp);
+        int rain = current_weather->precip_prob[0];
+        if (rain > 0) {
+            char rs[8];
+            snprintf(rs, sizeof(rs), "%d%%", rain > 100 ? 100 : rain);
+            lv_label_set_text(clock_rain, rs);
+            lv_obj_clear_flag(clock_rain, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(clock_rain, LV_OBJ_FLAG_HIDDEN);
+        }
         clock_wx = (int)weather_kind(current_weather->weathercode[0]);
         lv_obj_clear_flag(clock_wx_icon, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(clock_temp, LV_OBJ_FLAG_HIDDEN);
@@ -1331,6 +1350,7 @@ static void update_clock(bool force) {
         clock_wx = -1;
         lv_obj_add_flag(clock_wx_icon, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(clock_temp, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(clock_rain, LV_OBJ_FLAG_HIDDEN);
     }
     lv_obj_align(clock_row, LV_ALIGN_TOP_MID, 0, 296);
     if (force) { if (clock_digits) lv_obj_invalidate(clock_digits); }
